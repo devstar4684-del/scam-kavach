@@ -1,0 +1,6 @@
+{
+  "name": "Scam Kavach",
+  "description": "Check any SMS, WhatsApp, or email message for Indian digital scams in 5 seconds, in English or Hindi, with zero message storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

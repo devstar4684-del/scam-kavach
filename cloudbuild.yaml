@@ -1,0 +1,53 @@
+# Cloud Build CI/CD pipeline: Build container -> Push to Artifact Registry (asia-south1) -> Deploy to Cloud Run
+substitutions:
+  _REGION: asia-south1
+  _AR_REPO: scam-kavach
+  _SERVICE_NAME: scam-kavach
+  _SECRET_NAME: GEMINI_API_KEY
+  _RUNTIME_SA: scam-kavach-run-sa
+
+steps:
+  # 1. Build production Docker image tagged with commit SHA (or latest on manual submit)
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA:-latest}
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:latest
+      - .
+
+  # 2. Push image to regional Artifact Registry (same region as Cloud Run -> zero pull egress)
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}
+
+  # 3. Deploy to Cloud Run in asia-south1 with scale-to-zero, max-instances=3 budget guard, and dedicated SA
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA:-latest}
+      - --region=${_REGION}
+      - --platform=managed
+      - --allow-unauthenticated
+      - --service-account=${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com
+      - --set-secrets=GEMINI_API_KEY=${_SECRET_NAME}:latest
+      - --set-env-vars=NODE_ENV=production
+      - --min-instances=0
+      - --max-instances=3
+      - --memory=512Mi
+      - --cpu=1
+      - --concurrency=40
+      - --timeout=30s
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:${SHORT_SHA:-latest}
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:latest
